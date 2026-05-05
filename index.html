@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --sq: 60px;
+      --board-pad: 18px;
+      --panel-w: 220px;
+    }
+
+    body {
+      background: #1a1a2e;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Georgia', serif;
+      color: #e0d6c8;
+      padding: 12px;
+    }
+
+    .app {
+      display: flex;
+      gap: 28px;
+      align-items: flex-start;
+    }
+
+    /* ── Board wrapper ── */
+    .board-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .board-outer {
+      background: #5c3d1e;
+      padding: var(--board-pad);
+      border-radius: 6px;
+      box-shadow:
+        0 0 0 3px #3a2510,
+        0 8px 40px rgba(0,0,0,.7),
+        inset 0 0 20px rgba(0,0,0,.3);
+    }
+
+    .rank-labels, .file-labels {
+      display: flex;
+      font-size: 11px;
+      font-weight: bold;
+      color: #c9a96e;
+      letter-spacing: .5px;
+      user-select: none;
+    }
+    .rank-labels {
+      flex-direction: column;
+      justify-content: space-around;
+      height: calc(var(--sq) * 8);
+      margin-right: 6px;
+    }
+    .rank-labels span { text-align: center; width: 14px; }
+    .file-labels {
+      width: calc(var(--sq) * 8);
+      justify-content: space-around;
+      margin-top: 6px;
+    }
+    .file-labels span { text-align: center; width: var(--sq); }
+
+    .board-row-wrap {
+      display: flex;
+    }
+
+    #board {
+      display: grid;
+      grid-template-columns: repeat(8, var(--sq));
+      grid-template-rows: repeat(8, var(--sq));
+      border: 2px solid #3a2510;
+    }
+
+    .sq {
+      width: var(--sq); height: var(--sq);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      position: relative;
+      transition: background .12s;
+    }
+    .sq.light { background: #f0d9b5; }
+    .sq.dark  { background: #b58863; }
+
+    .sq.selected      { background: #f6f669 !important; }
+    .sq.last-move     { background: #cdd16f !important; }
+    .sq.last-move.dark{ background: #aaa23a !important; }
+    .sq.in-check      { background: #e74c3c !important; }
+
+    /* legal-move dot */
+    .sq.legal::after {
+      content: '';
+      position: absolute;
+      width: calc(var(--sq) * 0.36); height: calc(var(--sq) * 0.36);
+      border-radius: 50%;
+      background: rgba(20,85,30,.45);
+      pointer-events: none;
+    }
+    /* legal-capture ring */
+    .sq.legal.has-piece::after {
+      width: calc(var(--sq) * 0.93); height: calc(var(--sq) * 0.93);
+      background: transparent;
+      border: 4px solid rgba(20,85,30,.55);
+    }
+
+    /* ── Pieces ── */
+    .piece {
+      font-size: calc(var(--sq) * 0.72);
+      line-height: 1;
+      user-select: none;
+      pointer-events: none;
+      transition: transform .08s;
+    }
+    .piece.white {
+      color: #f5f0dc;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.65)) drop-shadow(0 0 1px rgba(0,0,0,0.4));
+    }
+    .piece.black {
+      color: #1a1005;
+      -webkit-text-stroke: 1.2px rgba(255,255,255,0.25);
+      filter: drop-shadow(0 2px 2px rgba(0,0,0,0.6));
+    }
+    .sq:hover .piece { transform: scale(1.08); }
+
+    /* ── Side panel ── */
+    .panel {
+      width: var(--panel-w);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: #16213e;
+      border: 1px solid #2e4070;
+      border-radius: 10px;
+      padding: 16px;
+    }
+
+    .card h3 {
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #8899bb;
+      margin-bottom: 10px;
+    }
+
+    /* Status */
+    #status-text {
+      font-size: 15px;
+      font-weight: bold;
+      color: #f0d9b5;
+      line-height: 1.5;
+    }
+    #turn-indicator {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 13px;
+      color: #c0bab0;
+    }
+    #turn-dot {
+      width: 12px; height: 12px;
+      border-radius: 50%;
+      border: 2px solid #888;
+      flex-shrink: 0;
+    }
+    #turn-dot.white { background: #f5f5f5; border-color: #ccc; }
+    #turn-dot.black { background: #222; border-color: #666; }
+
+    /* Captured pieces */
+    .captured-row {
+      min-height: 28px;
+      font-size: 20px;
+      line-height: 1.4;
+      letter-spacing: -2px;
+      word-break: break-all;
+    }
+
+    /* Buttons */
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 10px;
+      border: none;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+      letter-spacing: .5px;
+      transition: opacity .15s, transform .1s;
+    }
+    .btn:hover { opacity: .85; transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: #c9a96e; color: #1a1a2e; }
+    .btn-secondary { background: #2e4070; color: #e0d6c8; margin-top: 8px; }
+
+    /* Move history */
+    #history-list {
+      max-height: 200px;
+      overflow-y: auto;
+      font-size: 13px;
+      display: grid;
+      grid-template-columns: 24px 1fr 1fr;
+      gap: 2px 6px;
+      align-items: center;
+      color: #c0bab0;
+    }
+    #history-list::-webkit-scrollbar { width: 4px; }
+    #history-list::-webkit-scrollbar-thumb { background: #2e4070; border-radius: 2px; }
+    .history-num { color: #556; font-size: 11px; }
+    .history-w, .history-b {
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: monospace;
+    }
+    .history-w:hover, .history-b:hover { background: #1e3060; }
+
+    /* Mode toggle */
+    .mode-row {
+      display: flex;
+      gap: 6px;
+    }
+    .mode-btn {
+      flex: 1;
+      padding: 7px 4px;
+      border: 1px solid #2e4070;
+      border-radius: 6px;
+      background: transparent;
+      color: #8899bb;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all .15s;
+    }
+    .mode-btn.active {
+      background: #2e4070;
+      color: #e0d6c8;
+      border-color: #4e6090;
+    }
+
+    /* Promotion modal */
+    #promo-modal {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.65);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+    }
+    #promo-modal.open { display: flex; }
+    .promo-box {
+      background: #16213e;
+      border: 2px solid #c9a96e;
+      border-radius: 12px;
+      padding: 24px;
+      text-align: center;
+    }
+    .promo-box h3 { margin-bottom: 16px; color: #c9a96e; }
+    .promo-pieces { display: flex; gap: 12px; justify-content: center; }
+    .promo-piece {
+      font-size: 52px;
+      cursor: pointer;
+      padding: 6px;
+      border-radius: 8px;
+      transition: background .12s;
+    }
+    .promo-piece:hover { background: #2e4070; }
+
+    /* ── Clocks ── */
+    .clock-box {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #0f1525;
+      border: 2px solid #2a3a5a;
+      border-radius: 8px;
+      padding: 8px 16px;
+      transition: background .25s, border-color .25s;
+    }
+    .clock-box.active {
+      background: #1a2f50;
+      border-color: #c9a96e;
+      box-shadow: 0 0 12px rgba(201,169,110,.25);
+    }
+    .clock-box.low {
+      background: #3a1010 !important;
+      border-color: #e74c3c !important;
+      box-shadow: 0 0 12px rgba(231,76,60,.35) !important;
+    }
+    .clock-label {
+      font-size: 12px;
+      color: #8899bb;
+      text-transform: uppercase;
+      letter-spacing: .8px;
+    }
+    .clock-box.active .clock-label { color: #c9a96e; }
+    .clock-time {
+      font-size: 30px;
+      font-family: 'Courier New', monospace;
+      font-weight: bold;
+      color: #c0bab0;
+      letter-spacing: 2px;
+    }
+    .clock-box.active .clock-time { color: #f0e8d0; }
+    .clock-box.low .clock-time { color: #e74c3c; animation: tick .5s infinite; }
+    @keyframes tick { 0%,100%{opacity:1} 50%{opacity:.6} }
+    .clock-piece-icon { font-size: 22px; }
+
+    /* ── AI thinking indicator */
+    #thinking {
+      font-size: 12px;
+      color: #8899bb;
+      display: none;
+      align-items: center;
+      gap: 6px;
+    }
+    #thinking.visible { display: flex; }
+    .dot-pulse { animation: pulse 1s infinite; }
+    @keyframes pulse { 0%,100%{opacity:.3} 50%{opacity:1} }
+
+    /* ── Responsive ── */
+    @media (max-width: 700px) {
+      :root {
+        /* board fills viewport minus outer padding (8px × 2) and rank-label (20px) */
+        --sq: clamp(36px, calc((100vw - 52px) / 8), 60px);
+        --board-pad: 10px;
+        --panel-w: 100%;
+      }
+
+      body {
+        align-items: flex-start;
+        justify-content: center;
+        padding: 8px;
+      }
+
+      .app {
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+      }
+
+      .board-wrap { width: 100%; }
+
+      /* 2-column card grid */
+      .panel {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      /* Full-width cards */
+      #card-status,
+      #card-buttons,
+      #card-history { grid-column: span 2; }
+
+      /* Tighter card padding */
+      .card { padding: 12px; }
+      .card h3 { font-size: 11px; margin-bottom: 7px; }
+
+      /* Compact status */
+      #status-text { font-size: 13px; }
+      #turn-indicator { font-size: 12px; margin-top: 5px; }
+
+      /* Shorter history on mobile */
+      #history-list { max-height: 90px; }
+
+      /* Smaller captured pieces */
+      .captured-row { font-size: 16px; min-height: 22px; }
+
+      /* Bigger tap targets for buttons */
+      .btn { padding: 13px 10px; font-size: 14px; }
+      .mode-btn { padding: 10px 4px; font-size: 12px; }
+
+      /* Compact clock */
+      .clock-time { font-size: 22px; }
+      .clock-label { font-size: 10px; }
+      .clock-piece-icon { font-size: 18px; }
+      .clock-box { padding: 6px 12px; }
+
+      /* Promotion modal pieces bigger for touch */
+      .promo-piece { font-size: 58px; padding: 10px; }
+
+      /* Disable hover scale on touch */
+      .sq:hover .piece { transform: none; }
+    }
+
+    @media (max-width: 400px) {
+      :root {
+        --sq: clamp(34px, calc((100vw - 44px) / 8), 48px);
+        --board-pad: 8px;
+      }
+      /* Hide rank labels to gain a few px on very small screens */
+      .rank-labels { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- Board -->
+  <div class="board-wrap">
+    <!-- Black clock (top) -->
+    <div class="clock-box" id="clock-b">
+      <span class="clock-piece-icon" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))">♚</span>
+      <span class="clock-label">Black</span>
+      <span class="clock-time" id="clock-b-time">—</span>
+    </div>
+
+    <div class="board-row-wrap">
+      <div class="rank-labels" id="rank-labels"></div>
+      <div class="board-outer">
+        <div id="board"></div>
+      </div>
+    </div>
+    <div class="file-labels" id="file-labels"></div>
+
+    <!-- White clock (bottom) -->
+    <div class="clock-box" id="clock-w">
+      <span class="clock-piece-icon" style="color:#f5f0dc;filter:drop-shadow(0 1px 3px rgba(0,0,0,.7))">♚</span>
+      <span class="clock-label">White</span>
+      <span class="clock-time" id="clock-w-time">—</span>
+    </div>
+  </div>
+
+  <!-- Side panel -->
+  <div class="panel">
+
+    <div class="card" id="card-status">
+      <h3>Status</h3>
+      <div id="status-text">White to move</div>
+      <div id="turn-indicator">
+        <div id="turn-dot" class="white"></div>
+        <span id="turn-label">White's turn</span>
+      </div>
+      <div id="thinking">
+        <span class="dot-pulse">●</span> AI thinking…
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Mode</h3>
+      <div class="mode-row">
+        <button class="mode-btn active" id="btn-pvai" onclick="setMode('pvai')">vs AI</button>
+        <button class="mode-btn" id="btn-pvp"  onclick="setMode('pvp')">2 Players</button>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:#8899bb;" id="ai-level-wrap">
+        Difficulty:
+        <select id="ai-depth" style="background:#0f1730;color:#e0d6c8;border:1px solid #2e4070;border-radius:4px;padding:3px 6px;margin-left:4px;">
+          <option value="1">Easy</option>
+          <option value="2" selected>Medium</option>
+          <option value="3">Hard</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Time Control</h3>
+      <div style="font-size:12px;color:#8899bb;margin-bottom:6px;">Total time per player</div>
+      <select id="time-total" style="width:100%;background:#0f1730;color:#e0d6c8;border:1px solid #2e4070;border-radius:5px;padding:5px 8px;font-size:13px;margin-bottom:10px;">
+        <option value="0">No clock</option>
+        <option value="1">1 min (Bullet)</option>
+        <option value="2">2 min (Bullet)</option>
+        <option value="3" selected>3 min (Blitz)</option>
+        <option value="5">5 min (Blitz)</option>
+        <option value="10">10 min (Rapid)</option>
+        <option value="15">15 min (Rapid)</option>
+        <option value="20">20 min</option>
+        <option value="30">30 min (Classical)</option>
+        <option value="60">60 min (Classical)</option>
+      </select>
+      <div style="font-size:12px;color:#8899bb;margin-bottom:6px;">Increment per move</div>
+      <select id="time-increment" style="width:100%;background:#0f1730;color:#e0d6c8;border:1px solid #2e4070;border-radius:5px;padding:5px 8px;font-size:13px;">
+        <option value="0">0 sec</option>
+        <option value="1">+1 sec</option>
+        <option value="2" selected>+2 sec</option>
+        <option value="3">+3 sec</option>
+        <option value="5">+5 sec</option>
+        <option value="10">+10 sec</option>
+        <option value="15">+15 sec</option>
+        <option value="30">+30 sec</option>
+      </select>
+      <div style="font-size:11px;color:#556;margin-top:8px;text-align:center;">Takes effect on New Game</div>
+    </div>
+
+    <div class="card">
+      <h3>Captured Pieces</h3>
+      <div style="font-size:11px;color:#8899bb;margin-bottom:4px;">White captured:</div>
+      <div class="captured-row" id="cap-white"></div>
+      <div style="font-size:11px;color:#8899bb;margin:8px 0 4px;">Black captured:</div>
+      <div class="captured-row" id="cap-black"></div>
+    </div>
+
+    <div class="card" id="card-history">
+      <h3>Move History</h3>
+      <div id="history-list"></div>
+    </div>
+
+    <div class="card" id="card-buttons">
+      <button class="btn btn-primary" onclick="newGame()">New Game</button>
+      <button class="btn btn-secondary" onclick="undoMove()">Undo Move</button>
+      <button class="btn btn-secondary" onclick="savePGN()" style="margin-top:8px;">⬇ Save PGN</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- Promotion modal -->
+<div id="promo-modal">
+  <div class="promo-box">
+    <h3>Promote Pawn</h3>
+    <div class="promo-pieces" id="promo-pieces"></div>
+  </div>
+</div>
+
+<script>
+// ───────────────────────────────────────────────
+//  Chess UI  –  chess.js + minimax AI
+// ───────────────────────────────────────────────
+
+let game = new Chess();
+let selectedSq = null;
+let legalMoves  = [];
+let lastMove    = null;
+let mode = 'pvai';   // 'pvai' | 'pvp'
+let aiDepth = 2;
+let promotionCallback = null;
+
+// ── Clock state ───────────────────────────────────
+let clockEnabled  = true;
+let clockW        = 3 * 60 * 1000;   // ms remaining for white
+let clockB        = 3 * 60 * 1000;   // ms remaining for black
+let clockInc      = 2 * 1000;        // ms increment per move
+let clockInterval = null;
+let clockLastTick = null;
+let clockRunning  = false;
+let clockStarted  = false;           // clock only starts after first move
+
+function clockInit() {
+  clearInterval(clockInterval);
+  clockInterval = null;
+  clockRunning  = false;
+  clockStarted  = false;
+  clockLastTick = null;
+  const mins = parseInt(document.getElementById('time-total').value);
+  clockEnabled  = mins > 0;
+  clockInc      = parseInt(document.getElementById('time-increment').value) * 1000;
+  clockW = mins * 60 * 1000;
+  clockB = mins * 60 * 1000;
+  renderClocks();
+}
+
+function clockStart(color) {
+  if (!clockEnabled || !clockStarted) return;
+  clearInterval(clockInterval);
+  clockLastTick = Date.now();
+  clockRunning  = true;
+  clockInterval = setInterval(() => {
+    const now = Date.now();
+    const elapsed = now - clockLastTick;
+    clockLastTick = now;
+    if (color === 'w') {
+      clockW = Math.max(0, clockW - elapsed);
+      if (clockW === 0) { clockExpire('w'); return; }
+    } else {
+      clockB = Math.max(0, clockB - elapsed);
+      if (clockB === 0) { clockExpire('b'); return; }
+    }
+    renderClocks();
+  }, 100);
+}
+
+function clockStop(movedColor) {
+  clearInterval(clockInterval);
+  clockInterval = null;
+  clockRunning  = false;
+  // Add increment to the player who just moved
+  if (clockEnabled && clockInc > 0) {
+    if (movedColor === 'w') clockW += clockInc;
+    else                    clockB += clockInc;
+  }
+  renderClocks();
+}
+
+function clockExpire(color) {
+  clearInterval(clockInterval);
+  clockInterval = null;
+  clockRunning  = false;
+  const loser  = color === 'w' ? 'White' : 'Black';
+  const winner = color === 'w' ? 'Black' : 'White';
+  document.getElementById('status-text').textContent = `${loser} ran out of time! ${winner} wins 🏆`;
+  document.getElementById('turn-label').textContent = 'Game over';
+  // Freeze board
+  game.load('8/8/8/8/8/8/8/8 w - - 0 1'); // empty board trick to halt moves
+  renderClocks();
+}
+
+function formatTime(ms) {
+  if (!clockEnabled) return '—';
+  const total = Math.ceil(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+function renderClocks() {
+  const wBox  = document.getElementById('clock-w');
+  const bBox  = document.getElementById('clock-b');
+  const wTime = document.getElementById('clock-w-time');
+  const bTime = document.getElementById('clock-b-time');
+
+  wTime.textContent = formatTime(clockW);
+  bTime.textContent = formatTime(clockB);
+
+  const turn = game.turn();
+  wBox.classList.toggle('active', clockEnabled && clockStarted && turn === 'w' && !game.game_over());
+  bBox.classList.toggle('active', clockEnabled && clockStarted && turn === 'b' && !game.game_over());
+  wBox.classList.toggle('low', clockEnabled && clockW < 30000 && clockW > 0);
+  bBox.classList.toggle('low', clockEnabled && clockB < 30000 && clockB > 0);
+}
+
+// Unicode glyphs
+const GLYPHS = {
+  wK:'♚', wQ:'♛', wR:'♜', wB:'♝', wN:'♞', wP:'♟',
+  bK:'♚', bQ:'♛', bR:'♜', bB:'♝', bN:'♞', bP:'♟'
+};
+
+// Piece values for AI
+const VALUES = { p:100, n:320, b:330, r:500, q:900, k:20000 };
+
+// Positional bonus tables (from white's perspective, rank 0 = rank 8)
+const PST = {
+  p: [
+     0,  0,  0,  0,  0,  0,  0,  0,
+    50, 50, 50, 50, 50, 50, 50, 50,
+    10, 10, 20, 30, 30, 20, 10, 10,
+     5,  5, 10, 25, 25, 10,  5,  5,
+     0,  0,  0, 20, 20,  0,  0,  0,
+     5, -5,-10,  0,  0,-10, -5,  5,
+     5, 10, 10,-20,-20, 10, 10,  5,
+     0,  0,  0,  0,  0,  0,  0,  0
+  ],
+  n: [
+    -50,-40,-30,-30,-30,-30,-40,-50,
+    -40,-20,  0,  0,  0,  0,-20,-40,
+    -30,  0, 10, 15, 15, 10,  0,-30,
+    -30,  5, 15, 20, 20, 15,  5,-30,
+    -30,  0, 15, 20, 20, 15,  0,-30,
+    -30,  5, 10, 15, 15, 10,  5,-30,
+    -40,-20,  0,  5,  5,  0,-20,-40,
+    -50,-40,-30,-30,-30,-30,-40,-50
+  ],
+  b: [
+    -20,-10,-10,-10,-10,-10,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5, 10, 10,  5,  0,-10,
+    -10,  5,  5, 10, 10,  5,  5,-10,
+    -10,  0, 10, 10, 10, 10,  0,-10,
+    -10, 10, 10, 10, 10, 10, 10,-10,
+    -10,  5,  0,  0,  0,  0,  5,-10,
+    -20,-10,-10,-10,-10,-10,-10,-20
+  ],
+  r: [
+     0,  0,  0,  0,  0,  0,  0,  0,
+     5, 10, 10, 10, 10, 10, 10,  5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+    -5,  0,  0,  0,  0,  0,  0, -5,
+     0,  0,  0,  5,  5,  0,  0,  0
+  ],
+  q: [
+    -20,-10,-10, -5, -5,-10,-10,-20,
+    -10,  0,  0,  0,  0,  0,  0,-10,
+    -10,  0,  5,  5,  5,  5,  0,-10,
+     -5,  0,  5,  5,  5,  5,  0, -5,
+      0,  0,  5,  5,  5,  5,  0, -5,
+    -10,  5,  5,  5,  5,  5,  0,-10,
+    -10,  0,  5,  0,  0,  0,  0,-10,
+    -20,-10,-10, -5, -5,-10,-10,-20
+  ],
+  k: [
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -30,-40,-40,-50,-50,-40,-40,-30,
+    -20,-30,-30,-40,-40,-30,-30,-20,
+    -10,-20,-20,-20,-20,-20,-20,-10,
+     20, 20,  0,  0,  0,  0, 20, 20,
+     20, 30, 10,  0,  0, 10, 30, 20
+  ]
+};
+
+// ── Helpers ──────────────────────────────────────
+
+function sqToIndex(sq) {
+  const file = sq.charCodeAt(0) - 97;  // a=0..h=7
+  const rank = 8 - parseInt(sq[1]);    // 8→0, 1→7
+  return rank * 8 + file;
+}
+
+function pieceScore(piece, sq) {
+  const table = PST[piece.type];
+  if (!table) return 0;
+  const idx = piece.color === 'w' ? sqToIndex(sq) : 63 - sqToIndex(sq);
+  return table[idx] || 0;
+}
+
+function evaluate() {
+  let score = 0;
+  const board = game.board();
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const p = board[r][f];
+      if (!p) continue;
+      const files = 'abcdefgh';
+      const sq = files[f] + (8 - r);
+      const val = VALUES[p.type] + pieceScore(p, sq);
+      score += p.color === 'w' ? val : -val;
+    }
+  }
+  return score;
+}
+
+function minimax(depth, alpha, beta, maximizing) {
+  if (depth === 0 || game.game_over()) return evaluate();
+
+  const moves = game.moves({ verbose: true });
+  // Move ordering: captures first
+  moves.sort((a, b) => (b.captured ? 1 : 0) - (a.captured ? 1 : 0));
+
+  if (maximizing) {
+    let best = -Infinity;
+    for (const m of moves) {
+      game.move(m);
+      best = Math.max(best, minimax(depth - 1, alpha, beta, false));
+      game.undo();
+      alpha = Math.max(alpha, best);
+      if (beta <= alpha) break;
+    }
+    return best;
+  } else {
+    let best = Infinity;
+    for (const m of moves) {
+      game.move(m);
+      best = Math.min(best, minimax(depth - 1, alpha, beta, true));
+      game.undo();
+      beta = Math.min(beta, best);
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+}
+
+function bestAiMove() {
+  const moves = game.moves({ verbose: true });
+  if (!moves.length) return null;
+  moves.sort((a, b) => (b.captured ? 1 : 0) - (a.captured ? 1 : 0));
+  let best = null, bestVal = Infinity;
+  for (const m of moves) {
+    game.move(m);
+    const val = minimax(aiDepth - 1, -Infinity, Infinity, true);
+    game.undo();
+    if (val < bestVal) { bestVal = val; best = m; }
+  }
+  return best;
+}
+
+// ── Board rendering ───────────────────────────────
+
+function buildLabels() {
+  const rl = document.getElementById('rank-labels');
+  const fl = document.getElementById('file-labels');
+  rl.innerHTML = '';
+  fl.innerHTML = '';
+  for (let r = 8; r >= 1; r--) {
+    const s = document.createElement('span'); s.textContent = r; rl.appendChild(s);
+  }
+  for (const f of 'abcdefgh') {
+    const s = document.createElement('span'); s.textContent = f; fl.appendChild(s);
+  }
+}
+
+function render() {
+  const boardEl = document.getElementById('board');
+  boardEl.innerHTML = '';
+  const board = game.board();
+  const inCheck = game.in_check();
+  const kingColor = game.turn();
+
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const files = 'abcdefgh';
+      const sq = files[f] + (8 - r);
+      const piece = board[r][f];
+      const isLight = (r + f) % 2 === 0;
+
+      const cell = document.createElement('div');
+      cell.className = 'sq ' + (isLight ? 'light' : 'dark');
+      cell.dataset.sq = sq;
+
+      // Highlight last move
+      if (lastMove && (sq === lastMove.from || sq === lastMove.to)) {
+        cell.classList.add('last-move');
+      }
+
+      // Selected square
+      if (sq === selectedSq) cell.classList.add('selected');
+
+      // Legal move targets
+      const isLegal = legalMoves.some(m => m.to === sq);
+      if (isLegal) {
+        cell.classList.add('legal');
+        if (piece) cell.classList.add('has-piece');
+      }
+
+      // King in check
+      if (inCheck && piece && piece.type === 'k' && piece.color === kingColor) {
+        cell.classList.add('in-check');
+      }
+
+      if (piece) {
+        const span = document.createElement('span');
+        span.className = 'piece ' + (piece.color === 'w' ? 'white' : 'black');
+        span.textContent = GLYPHS[piece.color + piece.type.toUpperCase()];
+        cell.appendChild(span);
+      }
+
+      cell.addEventListener('click', () => onSquareClick(sq));
+      boardEl.appendChild(cell);
+    }
+  }
+
+  updateStatus();
+  updateHistory();
+  updateCaptured();
+}
+
+// ── Click handler ─────────────────────────────────
+
+function onSquareClick(sq) {
+  if (game.game_over()) return;
+  // In PvAI mode, only allow moves for white
+  if (mode === 'pvai' && game.turn() === 'b') return;
+
+  const piece = game.get(sq);
+
+  // Selecting own piece
+  if (!selectedSq) {
+    if (piece && piece.color === game.turn()) {
+      selectedSq = sq;
+      legalMoves = game.moves({ square: sq, verbose: true });
+      render();
+    }
+    return;
+  }
+
+  // Click same square → deselect
+  if (sq === selectedSq) {
+    selectedSq = null; legalMoves = []; render(); return;
+  }
+
+  // Click another own piece → reselect
+  if (piece && piece.color === game.turn()) {
+    selectedSq = sq;
+    legalMoves = game.moves({ square: sq, verbose: true });
+    render();
+    return;
+  }
+
+  // Attempt move
+  const move = legalMoves.find(m => m.to === sq);
+  if (move) {
+    if (move.flags.includes('p')) {
+      // Pawn promotion
+      requestPromotion(move.color, (promo) => {
+        executeMove({ from: move.from, to: move.to, promotion: promo });
+      });
+    } else {
+      executeMove({ from: move.from, to: move.to });
+    }
+  } else {
+    // Illegal target – deselect
+    selectedSq = null; legalMoves = []; render();
+  }
+}
+
+function executeMove(moveObj) {
+  const result = game.move(moveObj);
+  if (!result) return;
+  lastMove = result;
+  selectedSq = null; legalMoves = [];
+
+  // Clock: mark started after first move, stop mover's clock + add increment
+  if (clockEnabled) {
+    const movedColor = result.color;
+    if (!clockStarted) clockStarted = true;
+    clockStop(movedColor);
+  }
+
+  render();
+
+  if (!game.game_over() && mode === 'pvai' && game.turn() === 'b') {
+    triggerAI();
+  } else if (!game.game_over() && clockEnabled && clockStarted) {
+    clockStart(game.turn());
+  }
+}
+
+function triggerAI() {
+  document.getElementById('thinking').classList.add('visible');
+  if (clockEnabled && clockStarted) clockStart('b');
+  setTimeout(() => {
+    const m = bestAiMove();
+    if (m) {
+      clockStop('b');
+      game.move(m);
+      lastMove = m;
+    }
+    document.getElementById('thinking').classList.remove('visible');
+    render();
+    if (!game.game_over() && clockEnabled && clockStarted) clockStart('w');
+  }, 60);
+}
+
+// ── Promotion ─────────────────────────────────────
+
+function requestPromotion(color, cb) {
+  promotionCallback = cb;
+  const promoMap = {
+    q: color === 'w' ? '♕' : '♛',
+    r: color === 'w' ? '♖' : '♜',
+    b: color === 'w' ? '♗' : '♝',
+    n: color === 'w' ? '♘' : '♞'
+  };
+  const box = document.getElementById('promo-pieces');
+  box.innerHTML = '';
+  for (const [type, glyph] of Object.entries(promoMap)) {
+    const div = document.createElement('div');
+    div.className = 'promo-piece';
+    div.textContent = glyph;
+    div.onclick = () => {
+      document.getElementById('promo-modal').classList.remove('open');
+      promotionCallback(type);
+    };
+    box.appendChild(div);
+  }
+  document.getElementById('promo-modal').classList.add('open');
+}
+
+// ── Status / history / captured ───────────────────
+
+function updateStatus() {
+  const st  = document.getElementById('status-text');
+  const dot = document.getElementById('turn-dot');
+  const lbl = document.getElementById('turn-label');
+
+  if (game.in_checkmate()) {
+    const winner = game.turn() === 'w' ? 'Black' : 'White';
+    st.textContent = `Checkmate! ${winner} wins 🏆`;
+    dot.className = 'turn-dot'; lbl.textContent = 'Game over';
+  } else if (game.in_stalemate()) {
+    st.textContent = 'Stalemate – Draw';
+    dot.className = 'turn-dot'; lbl.textContent = 'Game over';
+  } else if (game.in_threefold_repetition()) {
+    st.textContent = 'Draw by repetition';
+    dot.className = 'turn-dot'; lbl.textContent = 'Game over';
+  } else if (game.insufficient_material()) {
+    st.textContent = 'Draw – insufficient material';
+    dot.className = 'turn-dot'; lbl.textContent = 'Game over';
+  } else {
+    const turn = game.turn() === 'w' ? 'White' : 'Black';
+    st.textContent = game.in_check() ? `${turn} is in check!` : `${turn} to move`;
+    dot.className = 'turn-dot ' + (game.turn() === 'w' ? 'white' : 'black');
+    lbl.textContent = `${turn}'s turn`;
+  }
+}
+
+function updateHistory() {
+  const hist = game.history();
+  const el = document.getElementById('history-list');
+  el.innerHTML = '';
+  for (let i = 0; i < hist.length; i += 2) {
+    const num = document.createElement('span');
+    num.className = 'history-num';
+    num.textContent = (i / 2 + 1) + '.';
+    const w = document.createElement('span');
+    w.className = 'history-w';
+    w.textContent = hist[i] || '';
+    const b = document.createElement('span');
+    b.className = 'history-b';
+    b.textContent = hist[i + 1] || '';
+    el.appendChild(num); el.appendChild(w); el.appendChild(b);
+  }
+  el.scrollTop = el.scrollHeight;
+}
+
+function updateCaptured() {
+  const ORDER = ['q','r','b','n','p'];
+  const capW = {}, capB = {};
+
+  // Reconstruct captures from history
+  const tempGame = new Chess();
+  for (const san of game.history()) {
+    const m = tempGame.move(san, { sloppy: true });
+    if (m && m.captured) {
+      const target = m.color === 'w' ? capW : capB;
+      target[m.captured] = (target[m.captured] || 0) + 1;
+    }
+  }
+
+  const format = (map, color) =>
+    ORDER.flatMap(t => Array(map[t] || 0).fill(GLYPHS[color + t.toUpperCase()])).join('');
+
+  document.getElementById('cap-white').textContent = format(capW, 'b');
+  document.getElementById('cap-black').textContent = format(capB, 'w');
+}
+
+// ── Controls ──────────────────────────────────────
+
+function newGame() {
+  game = new Chess();
+  selectedSq = null; legalMoves = []; lastMove = null;
+  clockInit();
+  render();
+}
+
+function undoMove() {
+  clearInterval(clockInterval);
+  clockInterval = null;
+  clockRunning = false;
+  if (mode === 'pvai') {
+    game.undo(); // undo AI move
+    game.undo(); // undo player move
+  } else {
+    game.undo();
+  }
+  selectedSq = null; legalMoves = [];
+  lastMove = null;
+  if (clockEnabled && clockStarted) clockStart(game.turn());
+  render();
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById('btn-pvai').classList.toggle('active', m === 'pvai');
+  document.getElementById('btn-pvp').classList.toggle('active', m === 'pvp');
+  document.getElementById('ai-level-wrap').style.display = m === 'pvai' ? '' : 'none';
+  newGame();
+}
+
+document.getElementById('ai-depth').addEventListener('change', function() {
+  aiDepth = parseInt(this.value);
+});
+
+// ── PGN Export ───────────────────────────────────
+
+function savePGN() {
+  if (!game.history().length) {
+    alert('No moves to save yet.');
+    return;
+  }
+
+  // Determine result string
+  let result = '*';
+  if (game.in_checkmate())          result = game.turn() === 'w' ? '0-1' : '1-0';
+  else if (game.in_draw())          result = '1/2-1/2';
+
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '.');
+  const white = mode === 'pvai' ? 'Player' : 'White';
+  const black = mode === 'pvai' ? 'AI'     : 'Black';
+
+  // Build PGN with standard headers
+  const headers = [
+    `[Event "Chess Game"]`,
+    `[Site "Local"]`,
+    `[Date "${today}"]`,
+    `[White "${white}"]`,
+    `[Black "${black}"]`,
+    `[Result "${result}"]`,
+  ].join('\n');
+
+  const pgn = headers + '\n\n' + game.pgn() + (result !== '*' ? ' ' + result : '');
+
+  // Trigger download
+  const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `chess_${today}.pgn`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ── Init ──────────────────────────────────────────
+buildLabels();
+clockInit();
+render();
+</script>
+</body>
+</html>
